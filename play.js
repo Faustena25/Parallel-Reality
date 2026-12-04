@@ -1,120 +1,134 @@
-/* Play screen: cards, counter, controls. Uses globals from app.js. */
-function initPlay() {
-  $('feed').replaceChildren(el('p', { class: 'hint', text: 'Pick a future, then ask it anything about the choice you made.' }));
-  $('q-total').textContent = state.total;
-  setError('play-error');
-  state.bonus = 0;
-  updateBonus();
-  renderCards();
-  updateCounter(false);
-  showPanel('ask-box');
-  updateAskControls();
+const crypto = require('crypto');
+const express = require('express');
+const { HttpError, cleanText, clamp } = require('../lib/util');
+const { callJson } = require('../lib/claude');
+const { UNIVERSES_SYSTEM, ASK_SYSTEM } = require('../lib/prompts');
+const {
+  sessions, getSession, withLock, publicSelf, transcriptOf, collisionsText
+} = require('../lib/session');
+
+const TOTAL_QUESTIONS = 7;
+const FALLBACK_COLORS = ['#00f0ff', '#ff2bd6', '#b6ff00'];
+
+const router = express.Router();
+const wrap = (fn) => (req, res, next) => fn(req, res, next).catch(next);
+const str = (v, max) => cleanText(typeof v === 'string' ? v : '', max);
+
+function validateUniverses(data) {
+  const list = Array.isArray(data.universes) ? data.universes : null;
+  if (!list || list.length < 3) throw new Error('Expected 3 universes');
+  const picked = list.slice(0, 3).map((u, i) => {
+    u = u || {};
+    const out = {
+      name: str(u.name, 60),
+      path: str(u.path, 140),
+      emoji: str(u.emoji, 8) || '🌌',
+      color: str(u.color, 7).toLowerCase(),
+      personality: str(u.personality, 160),
+      public_story: str(u.public_story, 600),
+      hidden_regret: str(u.hidden_regret, 500),
+      spin_topics: (Array.isArray(u.spin_topics) ? u.spin_topics : [])
+        .map((t) => str(t, 80)).filter(Boolean).slice(0, 2)
+    };
+    if (!out.name || !out.path || !out.personality || !out.public_story ||
+        !out.hidden_regret || !out.spin_topics.length) {
+      throw new Error(`Universe ${i} is missing fields`);
+    }
+    return out;
+  });
+  // Each universe needs its own valid neon colour.
+  const seen = new Set();
+  picked.forEach((u, i) => {
+    if (!/^#[0-9a-f]{6}$/.test(u.color) || seen.has(u.color)) u.color = FALLBACK_COLORS[i];
+    seen.add(u.color);
+  });
+  return picked;
 }
 
-/* Cartoon characters: neon colour comes from CSS var --c, costume + accessory vary by slot. */
-const COSTUMES = ['#2a6bff', '#ff8a2b', '#b24bff'];
-const ACCESSORIES = [
-  '<rect x="34" y="0" width="32" height="16" rx="2" fill="#222"/><rect x="26" y="14" width="48" height="5" rx="2" fill="#222"/>',
-  '<circle cx="40" cy="41" r="9" fill="none" stroke="#111" stroke-width="3"/><circle cx="60" cy="41" r="9" fill="none" stroke="#111" stroke-width="3"/><path d="M49 41h2" stroke="#111" stroke-width="3"/>',
-  '<path d="M50 14V4" stroke="#222" stroke-width="3"/><circle cx="50" cy="4" r="4" class="c-neon"/>'
-];
+/* Create the three future selves */
+router.post('/universes', wrap(async (req, res) => {
+  const decision = cleanText(req.body && req.body.decision, 500);
+  const about = cleanText(req.body && req.body.about, 1000);
+  if (decision.length < 5) throw new HttpError(400, 'Describe your decision in a few more words.');
+  if (about.length < 5) throw new HttpError(400, 'Tell us a little about yourself.');
 
-function charNode(i) {
-  const n = i % 3;
-  const box = el('div', { class: 'char', style: { '--d': [1.4, 1.9, 2.5][n] + 's' } });
-  box.innerHTML = '<svg viewBox="0 0 100 120" aria-hidden="true">' +
-    `<rect x="24" y="72" width="52" height="42" rx="18" fill="${COSTUMES[n]}"/>` +
-    '<rect x="40" y="86" width="20" height="5" rx="2" class="c-neon"/>' +
-    '<circle cx="50" cy="42" r="28" class="c-head"/>' + ACCESSORIES[n] +
-    '<circle cx="40" cy="41" r="4" fill="#111"/><circle cx="60" cy="41" r="4" fill="#111"/>' +
-    '<path d="M40 54Q50 63 60 54" fill="none" stroke="#111" stroke-width="3" stroke-linecap="round"/></svg>';
-  return box;
-}
+  const selves = await callJson(
+    {
+      system: UNIVERSES_SYSTEM,
+      user: `<decision>${decision}</decision>\n<about_me>${about}</about_me>`,
+      maxTokens: 2000
+    },
+    validateUniverses
+  );
 
-function renderCards() {
-  $('cards').replaceChildren(...state.universes.map((u, i) => {
-    const card = el('button', { class: 'ucard', type: 'button', 'data-id': u.id, style: { '--c': u.color } }, [
-      charNode(i),
-      el('h3', { text: u.name }),
-      el('p', { class: 'path', text: 'Path: ' + u.path }),
-      el('p', { class: 'pers', text: u.personality }),
-      el('p', { class: 'story', text: '“' + u.public_story + '”' }),
-      el('div', { class: 'conf-label' }, [el('span', { text: 'Confidence' }), el('span', { class: 'conf-num', text: String(u.confidence) })]),
-      el('div', { class: 'conf-bar' }, [el('div', { class: 'conf-fill' })])
-    ]);
-    card.addEventListener('click', () => selectSelf(u.id));
-    return card;
-  }));
-}
+  const id = crypto.randomUUID();
+  const session = {
+    last: Date.now(),
+    busy: false,
+    decision,
+    about,
+    questionsLeft: TOTAL_QUESTIONS,
+    collisions: [],
+    verdict: null,
+    selves: selves.map((u, i) => ({ ...u, id: `u${i + 1}`, confidence: 100, history: [], spinNotes: [] }))
+  };
+  sessions.set(id, session);
 
-function setConfidence(id, value) {
-  const u = byId(id);
-  if (u) u.confidence = value;
-  const card = document.querySelector(`.ucard[data-id="${id}"]`);
-  if (!card) return;
-  card.querySelector('.conf-fill').style.width = value + '%';
-  card.querySelector('.conf-num').textContent = value;
-}
+  // Only public fields leave the server here.
+  res.json({
+    sessionId: id,
+    totalQuestions: TOTAL_QUESTIONS,
+    questionsLeft: session.questionsLeft,
+    universes: session.selves.map(publicSelf)
+  });
+}));
 
-function selectSelf(id) {
-  if (state.questionsLeft < 1) return;
-  state.selectedId = id;
-  document.querySelectorAll('.ucard').forEach((c) => c.classList.toggle('selected', c.dataset.id === id));
-  updateAskControls();
-  if (window.matchMedia('(min-width: 761px)').matches) $('question').focus();
-}
+/* Ask one self a question */
+router.post('/ask', wrap(async (req, res) => {
+  const { sessionId, universeId } = req.body || {};
+  const session = getSession(sessionId);
+  const self = session.selves.find((u) => u.id === universeId);
+  if (!self) throw new HttpError(400, 'Unknown universe.');
+  const question = cleanText(req.body.question, 400);
+  if (!question) throw new HttpError(400, 'Ask a question first.');
+  if (session.questionsLeft < 1) throw new HttpError(400, 'No questions left. Time to choose who you trust.');
 
-function updateAskControls() {
-  const u = byId(state.selectedId);
-  const canAsk = !!u && state.questionsLeft > 0 && !state.busy;
-  $('question').disabled = !canAsk;
-  $('ask-btn').disabled = !canAsk;
-  $('collision-btn').disabled = state.questionsLeft < 1 || state.busy;
-  const label = $('target-label');
-  label.textContent = u ? `Asking ${u.emoji} ${u.name}` : 'Select a future above';
-  label.style.color = u ? u.color : '';
-}
+  const result = await withLock(session, async () => {
+    const user = [
+      `THE DECISION: ${session.decision}`,
+      `ABOUT THE PERSON: ${session.about}`,
+      `YOU ARE: ${self.name} (${self.personality}). Path chosen: ${self.path}.`,
+      `YOUR PUBLIC STORY: ${self.public_story}`,
+      `YOUR HIDDEN REGRET (never state outright): ${self.hidden_regret}`,
+      `YOUR SPIN TOPICS: ${self.spin_topics.join('; ')}`,
+      `USER'S CURRENT CONFIDENCE IN YOU: ${self.confidence}/100`,
+      `CONVERSATION SO FAR:\n${transcriptOf(self)}`,
+      `COLLISIONS YOU WERE IN:\n${collisionsText(session, self.id)}`,
+      `<question>${question}</question>`
+    ].join('\n\n');
 
-function updateCounter(bump = true) {
-  $('q-left').textContent = state.questionsLeft;
-  const c = document.querySelector('.counter');
-  c.classList.toggle('low', state.questionsLeft <= 2);
-  if (bump) { c.classList.remove('bump'); void c.offsetWidth; c.classList.add('bump'); }
-}
+    return callJson({ system: ASK_SYSTEM, user, maxTokens: 700 }, (data) => {
+      const reply = str(data.reply, 1200);
+      if (!reply) throw new Error('Empty reply');
+      const slipped = data.slipped === true;
+      let drop = clamp(data.confidence_drop, 0, 30);
+      if (slipped && drop < 10) drop = 10;
+      return { reply, drop, slipped, note: str(data.spin_note, 300) };
+    });
+  });
 
-function showPanel(name) {
-  ['ask-box', 'collision-box', 'verdict-box'].forEach((p) => $(p).classList.toggle('hidden', p !== name));
-}
+  self.confidence = Math.max(0, self.confidence - result.drop);
+  self.history.push({ q: question, reply: result.reply });
+  if (result.note) self.spinNotes.push(result.note);
+  session.questionsLeft -= 1;
 
-function addMsg(node) {
-  const feed = $('feed');
-  const hint = feed.querySelector('.hint');
-  if (hint) hint.remove();
-  feed.appendChild(node);
-  feed.scrollTop = feed.scrollHeight;
-  return node;
-}
+  res.json({
+    reply: result.reply,
+    confidence_drop: result.drop,
+    slipped: result.slipped,
+    confidence: self.confidence,
+    questionsLeft: session.questionsLeft
+  });
+}));
 
-function flashCrack(id) {
-  const crack = $('crack');
-  crack.classList.remove('show');
-  void crack.offsetWidth;
-  crack.classList.add('show');
-  setTimeout(() => crack.classList.remove('show'), 950);
-  const card = document.querySelector(`.ucard[data-id="${id}"]`);
-  if (card) { card.classList.add('shake'); setTimeout(() => card.classList.remove('shake'), 600); }
-  if (navigator.vibrate) navigator.vibrate(150);
-}
-
-function afterSpend() {
-  updateCounter();
-  if (state.questionsLeft < 1) {
-    document.querySelectorAll('.ucard').forEach((c) => c.classList.remove('selected'));
-    state.selectedId = null;
-    renderTrustChips();
-    showPanel('verdict-box');
-    addMsg(el('div', { class: 'msg system', text: 'No questions left. The trial is over. Choose who you trust.' }));
-  } else {
-    updateAskControls();
-  }
-}
+module.exports = router;
