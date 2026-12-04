@@ -1,0 +1,14 @@
+.tb-right { display: flex; align-items: center; gap: 10px; }
+.bonus { font-weight: 700; font-size: .85rem; padding: 4px 12px; border-radius: 999px; color: #ffd15c; border: 1px solid #ffd15c; box-shadow: 0 0 10px rgba(255, 209, 92, .4); white-space: nowrap; }
+.ttt { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(5, 3, 15, .8); }
+.ttt-box { width: min(320px, 92vw); text-align: center; }
+.ttt-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: .9rem; }
+#ttt-time { color: #00f0ff; font-weight: 800; font-size: 1.2rem; }
+.ttt-board { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0 6px; }
+.ttt-cell { aspect-ratio: 1; font: inherit; font-size: 2.2rem; font-weight: 900; cursor: pointer; color: #00f0ff; background: rgba(5, 3, 15, .8); border: 2px solid rgba(138, 92, 255, .5); border-radius: 10px; }
+.ttt-cell.O { color: #ff2bd6; }
+.ttt-cell:disabled { cursor: default; }
+.ttt-cell:not(:disabled):hover { box-shadow: 0 0 12px #00f0ff; }
+.clarity-flash { position: fixed; inset: 0; z-index: 60; display: none; align-items: center; justify-content: center; pointer-events: none; font-size: clamp(2.2rem, 10vw, 5rem); font-weight: 900; color: #ffd15c; text-shadow: 0 0 30px #ffd15c; }
+.clarity-flash.show { display: flex; animation: crackAnim 1.2s ease-out forwards; }
+.score-break { color: var(--muted); font-weight: 700; min-height: 1.4em; }

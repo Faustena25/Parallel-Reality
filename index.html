@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#05030f">
+  <title>Parallel Yous: The Trial</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="play.css">
+  <link rel="stylesheet" href="reveal.css">
+  <link rel="stylesheet" href="ttt.css">
+</head>
+<body>
+  <div class="stars" aria-hidden="true"></div>
+  <div id="crack" class="crack" aria-hidden="true">CRACK!</div>
+
+  <main>
+    <!-- 1. START -->
+    <section id="screen-start" class="screen active">
+      <h1 class="glitch" data-text="PARALLEL YOUS">PARALLEL YOUS</h1>
+      <p class="subtitle">THE TRIAL</p>
+      <p class="lead">Three futures. Three versions of you. Every one of them is spinning something. Find out who to trust.</p>
+      <form id="start-form" class="panel" autocomplete="off">
+        <label for="decision">The real decision you're facing</label>
+        <textarea id="decision" maxlength="500" rows="3" placeholder="e.g. Quit my stable job to start a bakery, or stay?" required></textarea>
+        <label for="about">A few lines about you</label>
+        <textarea id="about" maxlength="1000" rows="4" placeholder="Age, work, what you value, what scares you..." required></textarea>
+        <button id="split-btn" class="btn primary" type="submit">Split Reality</button>
+        <p id="start-error" class="error" role="alert"></p>
+      </form>
+    </section>
+
+    <!-- 2. LOADING -->
+    <section id="screen-loading" class="screen">
+      <div class="loader"></div>
+      <p id="loading-text" class="lead">Reality is splitting...</p>
+    </section>
+
+    <!-- 3. PLAY -->
+    <section id="screen-play" class="screen">
+      <header class="topbar">
+        <h2 class="glitch small" data-text="THE TRIAL">THE TRIAL</h2>
+        <div class="tb-right">
+          <span id="bonus-badge" class="bonus" title="Tic-Tac-Toe bonus">Bonus: +0</span>
+          <div class="counter" title="Questions remaining">
+            <span id="q-left">7</span><small>/<span id="q-total">7</span> questions</small>
+          </div>
+        </div>
+      </header>
+
+      <div id="cards" class="cards"></div>
+
+      <div id="feed" class="feed" aria-live="polite">
+        <p class="hint">Pick a future, then ask it anything about the choice you made.</p>
+      </div>
+
+      <div id="actions" class="panel actions">
+        <div id="ask-box">
+          <div id="target-label" class="target-label">Select a future above</div>
+          <div class="row">
+            <input id="question" type="text" maxlength="400" placeholder="Ask your question..." disabled>
+            <button id="ask-btn" class="btn primary" disabled>Ask</button>
+          </div>
+          <div class="row">
+            <button id="collision-btn" class="btn ghost">⚡ Collision <small>(costs 1)</small></button>
+          </div>
+        </div>
+
+        <div id="collision-box" class="hidden">
+          <div class="target-label">Pick two selves to collide</div>
+          <div id="collision-chips" class="chips"></div>
+          <div class="row">
+            <button id="collision-go" class="btn primary" disabled>Collide them</button>
+            <button id="collision-cancel" class="btn ghost">Cancel</button>
+          </div>
+        </div>
+
+        <div id="verdict-box" class="hidden">
+          <div class="target-label">The questions are over. Which future do you trust?</div>
+          <div id="trust-chips" class="chips"></div>
+        </div>
+        <p id="play-error" class="error" role="alert"></p>
+      </div>
+    </section>
+
+    <!-- 4. REVEAL -->
+    <section id="screen-reveal" class="screen">
+      <h2 class="glitch small" data-text="THE TRUTH">THE TRUTH</h2>
+      <div class="score-wrap">
+        <div class="score-label">Your Clarity Score</div>
+        <div class="score"><span id="score-num">0</span><small>/100</small></div>
+        <div id="score-break" class="score-break"></div>
+        <p id="advice" class="advice"></p>
+      </div>
+      <p class="hint">Tap a card to flip it.</p>
+      <div id="flips" class="flips"></div>
+
+      <div id="share-card" class="share-card">
+        <div class="share-title">PARALLEL YOUS: THE TRIAL</div>
+        <div id="share-score" class="share-score"></div>
+        <div id="share-break" class="score-break"></div>
+        <div id="share-trust" class="share-line"></div>
+        <div id="share-advice" class="share-advice"></div>
+        <div class="share-foot">Can you see through your own futures?</div>
+      </div>
+      <div class="row center">
+        <button id="copy-btn" class="btn ghost">Copy result</button>
+        <button id="save-btn" class="btn ghost">Save image</button>
+        <button id="again-btn" class="btn primary">Play Again</button>
+      </div>
+      <p id="share-msg" class="hint"></p>
+    </section>
+  </main>
+
+  <div id="clarity-flash" class="clarity-flash" aria-hidden="true">+5 Clarity!</div>
+  <div id="ttt" class="ttt hidden" role="dialog" aria-modal="true" aria-label="Tic-Tac-Toe bonus round">
+    <div class="ttt-box panel">
+      <div class="ttt-head"><b>Win for +5 Clarity</b><span id="ttt-time">2:00</span></div>
+      <div id="ttt-board" class="ttt-board"></div>
+      <p id="ttt-msg" class="hint"></p>
+      <button id="ttt-skip" class="btn ghost" type="button">Skip</button>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+  <script src="play.js"></script>
+  <script src="ttt.js"></script>
+  <script src="ask.js"></script>
+  <script src="reveal.js"></script>
+</body>
+</html>
